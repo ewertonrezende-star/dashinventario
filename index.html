@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mapa de Inventário – Reconciliação de Stock</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #0f766e;
+      --primary-hover: #0d9488;
+      --primary-light: #ccfbf1;
+      --danger: #b91c1c;
+      --danger-bg: #fef2f2;
+      --success: #15803d;
+      --success-bg: #f0fdf4;
+      --header-bg: #0f172a;
+      --warning: #b45309;
+      --warning-bg: #fffbeb;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px;
+      min-height: 100vh;
+    }
+
+    .container { max-width: 1480px; margin: 0 auto; }
+
+    /* ===== HEADER ===== */
+    .page-header {
+      background: var(--header-bg);
+      color: white;
+      padding: 18px 24px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .page-header h1 { font-size: 1.3rem; font-weight: 600; }
+    .page-header .meta { font-size: 0.82rem; opacity: 0.8; margin-top: 2px; }
+
+    .btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid #475569;
+      color: #e2e8f0;
+    }
+    .btn-outline:hover:not(:disabled) { background: #1e293b; }
+    .btn-ghost {
+      background: white;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover:not(:disabled) { background: #f8fafc; }
+    .btn-danger {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border: 1px solid #fecaca;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+
+    /* ===== UPLOAD PANEL ===== */
+    .upload-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+    }
+    .upload-panel h2 {
+      font-size: 1.05rem;
+      margin-bottom: 6px;
+    }
+    .upload-panel .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+
+    .upload-zone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 28px 20px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: 0.15s;
+      margin-bottom: 16px;
+    }
+    .upload-zone:hover, .upload-zone.dragover {
+      border-color: var(--primary);
+      background: var(--primary-light);
+    }
+    .upload-zone p { color: var(--muted); font-size: 0.9rem; }
+    .upload-zone strong { color: var(--primary); }
+
+    .store-list { display: flex; flex-direction: column; gap: 10px; }
+    .store-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .store-row .file-name {
+      font-size: 0.85rem;
+      font-weight: 500;
+      min-width: 160px;
+      flex: 1;
+    }
+    .store-row .rows-info {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .store-row input[type="text"] {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      width: 160px;
+    }
+    .store-row select {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+
+    .options-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-end;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .field select, .field input {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      min-width: 160px;
+    }
+
+    /* ===== SUMMARY ===== */
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .card .label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .card .value { font-size: 1.25rem; font-weight: 700; }
+    .card .value.neg { color: var(--danger); }
+    .card .value.pos { color: var(--success); }
+
+    /* ===== TABS & FILTERS ===== */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 16px;
+      justify-content: space-between;
+    }
+    .view-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .view-tabs button {
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: white;
+      font-size: 0.82rem;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .view-tabs button.active {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+    }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .filters select, .filters input {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.82rem;
+      background: white;
+    }
+
+    /* ===== FAMILY / TABLE ===== */
+    .family {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin-bottom: 18px;
+      overflow: hidden;
+    }
+    .family-header {
+      background: linear-gradient(90deg, #0f766e 0%, #0d9488 100%);
+      color: white;
+      padding: 11px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .family-header h2 { font-size: 0.98rem; font-weight: 600; }
+    .family-header .stats { font-size: 0.78rem; opacity: 0.92; }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+      min-width: 900px;
+    }
+    thead th {
+      background: #f1f5f9;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding: 9px 10px;
+      text-align: left;
+      font-weight: 600;
+      color: #334155;
+      border-bottom: 2px solid var(--border);
+      white-space: nowrap;
+    }
+    thead th.store {
+      background: #ccfbf1;
+      color: #0f766e;
+      text-align: center;
+      min-width: 85px;
+    }
+    thead th.store-group {
+      background: #99f6e4;
+      text-align: center;
+      border-bottom: 1px solid #5eead4;
+    }
+    tbody td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    tbody tr:hover { background: #f8fafc; }
+    tbody tr.diff-neg { background: var(--danger-bg); }
+    tbody tr.diff-pos { background: var(--success-bg); }
+
+    .mono { font-family: Consolas, Monaco, monospace; font-size: 0.78rem; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .center { text-align: center; }
+
+    .diff-badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+    .diff-badge.neg { background: #fee2e2; color: var(--danger); }
+    .diff-badge.pos { background: #dcfce7; color: var(--success); }
+    .diff-badge.zero { background: #f1f5f9; color: var(--muted); }
+
+    .badge-lote {
+      background: #e0e7ff;
+      color: #3730a3;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.7rem;
+      font-weight: 500;
+    }
+
+    .footer-row { background: #f8fafc; font-weight: 600; }
+    .footer-row td {
+      border-top: 2px solid var(--border);
+      padding-top: 10px;
+      padding-bottom: 10px;
+    }
+
+    .family-divider td {
+      background: #f0fdfa;
+      font-weight: 600;
+      color: #0f766e;
+      padding: 8px 12px;
+    }
+
+    .legend {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .legend span { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 11px; height: 11px; border-radius: 3px; }
+    .dot.neg { background: #fecaca; }
+    .dot.pos { background: #bbf7d0; }
+    .dot.zero { background: #e2e8f0; }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--muted);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .empty-state h3 { margin-bottom: 8px; color: var(--text); }
+
+    .comp-note {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      color: #065f46;
+      margin-bottom: 14px;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 768px) {
+      body { padding: 12px; }
+      .page-header { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <header class="page-header">
+      <div>
+        <h1>Mapa de Inventário – Reconciliação de Stock</h1>
+        <div class="meta" id="headerMeta">Carregue as planilhas das lojas para começar</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-outline" id="btnExport" disabled onclick="exportExcel()">⬇ Exportar Excel</button>
+        <button class="btn btn-outline" id="btnReset" disabled onclick="resetAll()">Limpar tudo</button>
+      </div>
+    </header>
+
+    <!-- UPLOAD -->
+    <section class="upload-panel" id="uploadPanel">
+      <h2>1. Carregar inventários das lojas</h2>
+      <p class="hint">
+        Aceita <strong>Excel (.xlsx / .xls)</strong> ou <strong>CSV</strong>. Cada ficheiro = uma loja.
+        Cabeçalhos esperados: <em>Cod Barras, Artigo, Descricao, Lote, Stock, Contado, Diferença, Preco custo, Valor Contado, Valor Primavera, contado_por</em>
+        (aceita variações de maiúsculas e acentos).<br>
+        <strong>Famílias automáticas</strong> pelo início do código do Artigo:
+        1 CEREAIS · 2 RAÇÕES · 3 ADUBOS · 4 PRODUTOS AGROQUIMICOS · 5 SEMENTES · 6 Maq. Ferramentas e Alfaias · 7 PRODUTOS ALIMENTARES · 8 PRODUTOS DIVERSOS
+      </p>
+
+      <div class="upload-zone" id="dropZone">
+        <p>Arraste os ficheiros aqui ou <strong>clique para selecionar</strong></p>
+        <p style="margin-top:6px; font-size:0.8rem;">Pode selecionar vários ficheiros de uma vez</p>
+        <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="display:none">
+      </div>
+
+      <div class="store-list" id="storeList"></div>
+
+      <div class="options-row">
+        <div class="field">
+          <label>Classificação por Família</label>
+          <select id="colFamilia">
+            <option value="__prefix__" selected>Pelo início do Artigo (1–8)</option>
+            <option value="__none__">— Sem classificação (tudo "Geral") —</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Chave de união (artigo)</label>
+          <select id="colKey">
+            <option value="Cod Barras">Cód. Barras</option>
+            <option value="Artigo">Artigo</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Mostrar só diferenças</label>
+          <select id="onlyDiff">
+            <option value="0">Não</option>
+            <option value="1">Sim</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="btnProcess" disabled onclick="processData()">
+          Gerar mapa de reconciliação
+        </button>
+      </div>
+    </section>
+
+    <!-- RESULTS (hidden until process) -->
+    <div id="results" class="hidden">
+
+      <div class="summary" id="summaryCards"></div>
+
+      <div class="toolbar">
+        <div class="view-tabs">
+          <button class="active" data-view="familia" onclick="switchView('familia')">Visão por Família</button>
+          <button data-view="comparativo" onclick="switchView('comparativo')">Comparativo entre Lojas</button>
+        </div>
+        <div class="filters">
+          <select id="filterFamilia" onchange="renderCurrentView()">
+            <option value="">Todas as famílias</option>
+          </select>
+          <input type="text" id="filterSearch" placeholder="Pesquisar artigo / código..." oninput="renderCurrentView()">
+        </div>
+      </div>
+
+      <div id="viewFamilia"></div>
+      <div id="viewComparativo" class="hidden"></div>
+
+      <div class="legend">
+        <span><div class="dot neg"></div> Diferença negativa (faltam unidades)</span>
+        <span><div class="dot pos"></div> Diferença positiva (sobraram unidades)</span>
+        <span><div class="dot zero"></div> Sem diferença</span>
+      </div>
+    </div>
+
+    <div class="empty-state" id="emptyState">
+      <h3>Ainda sem dados</h3>
+      <p>Carregue uma ou mais planilhas de inventário e clique em <strong>Gerar mapa de reconciliação</strong>.</p>
+    </div>
+
+  </div>
+
+  <script>
+    // ========== STATE ==========
+    let stores = []; // { id, name, fileName, rows: [], headers: [] }
+    let processed = null; // { families, articles, storeNames, totals }
+    let currentView = 'familia';
+
+    // Canonical header mapping (flexible matching)
+    const HEADER_MAP = {
+      'cod barras': 'Cod Barras',
+      'cód barras': 'Cod Barras',
+      'codigo barras': 'Cod Barras',
+      'código barras': 'Cod Barras',
+      'cod. barras': 'Cod Barras',
+      'cód. barras': 'Cod Barras',
+      'barcode': 'Cod Barras',
+      'ean': 'Cod Barras',
+      'artigo': 'Artigo',
+      'codigo': 'Artigo',
+      'código': 'Artigo',
+      'cod artigo': 'Artigo',
+      'descricao': 'Descricao',
+      'descrição': 'Descricao',
+      'desc': 'Descricao',
+      'designacao': 'Descricao',
+      'designação': 'Descricao',
+      'lote': 'Lote',
+      'stock': 'Stock',
+      'stock sistema': 'Stock',
+      'existencias': 'Stock',
+      'existências': 'Stock',
+      'contado': 'Contado',
+      'qtd contada': 'Contado',
+      'quantidade contada': 'Contado',
+      'diferenca': 'Diferença',
+      'diferença': 'Diferença',
+      'diff': 'Diferença',
+      'preco custo': 'Preco custo',
+      'preço custo': 'Preco custo',
+      'custo': 'Preco custo',
+      'prc custo': 'Preco custo',
+      'valor contado': 'Valor Contado',
+      'valor primavera': 'Valor Primavera',
+      'valor sistema': 'Valor Primavera',
+      'contado_por': 'contado_por',
+      'contado por': 'contado_por',
+      'responsavel': 'contado_por',
+      'responsável': 'contado_por',
+      'familia': 'Familia',
+      'família': 'Familia',
+      'categoria': 'Familia',
+      'grupo': 'Familia',
+      'seccao': 'Familia',
+      'secção': 'Familia',
+    };
+
+    function normalizeHeader(h) {
+      if (!h) return '';
+      const key = String(h).trim().toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[_]+/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+      // try exact
+      if (HEADER_MAP[key]) return HEADER_MAP[key];
+      // try without dots
+      const noDot = key.replace(/\./g, '');
+      if (HEADER_MAP[noDot]) return HEADER_MAP[noDot];
+      // partial
+      for (const [k, v] of Object.entries(HEADER_MAP)) {
+        if (key.includes(k) || k.includes(key)) return v;
+      }
+      return String(h).trim();
+    }
+
+    function parseNum(v) {
+      if (v === null || v === undefined || v === '') return 0;
+      if (typeof v === 'number') return isFinite(v) ? v : 0;
+      let s = String(v).trim().replace(/\s/g, '');
+      // European format: 1.234,56
+      if (/^\d{1,3}(\.\d{3})*(,\d+)?$/.test(s)) {
+        s = s.replace(/\./g, '').replace(',', '.');
+      } else {
+        s = s.replace(',', '.');
+      }
+      s = s.replace(/[^\d.\-]/g, '');
+      const n = parseFloat(s);
+      return isFinite(n) ? n : 0;
+    }
+
+    function fmtNum(n, dec = 0) {
+      if (n === null || n === undefined || isNaN(n)) return '—';
+      return n.toLocaleString('pt-PT', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+
+    function fmtEuro(n) {
+      if (n === null || n === undefined || isNaN(n)) return '—';
+      return n.toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
+    }
+
+    function diffBadge(d) {
+      const r = Math.round(d * 1000) / 1000;
+      if (r < 0) return `<span class="diff-badge neg">${fmtNum(r)}</span>`;
+      if (r > 0) return `<span class="diff-badge pos">+${fmtNum(r)}</span>`;
+      return `<span class="diff-badge zero">0</span>`;
+    }
+
+    function rowClass(d) {
+      if (d < -0.0001) return 'diff-neg';
+      if (d > 0.0001) return 'diff-pos';
+      return '';
+    }
+
+    // ========== FILE HANDLING ==========
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      handleFiles(e.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', () => handleFiles(fileInput.files));
+
+    async function handleFiles(fileList) {
+      for (const file of fileList) {
+        try {
+          const data = await readFile(file);
+          const defaultName = file.name.replace(/\.(xlsx|xls|csv)$/i, '');
+          stores.push({
+            id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
+            name: defaultName,
+            fileName: file.name,
+            rows: data.rows,
+            headers: data.headers,
+          });
+        } catch (err) {
+          alert('Erro ao ler ' + file.name + ':\n' + err.message);
+        }
+      }
+      fileInput.value = '';
+      renderStoreList();
+      updateColumnOptions();
+      document.getElementById('btnProcess').disabled = stores.length === 0;
+      document.getElementById('btnReset').disabled = stores.length === 0;
+    }
+
+    function readFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          try {
+            const ab = e.target.result;
+            let workbook;
+            if (file.name.toLowerCase().endsWith('.csv')) {
+              const text = new TextDecoder('utf-8').decode(ab);
+              workbook = XLSX.read(text, { type: 'string', FS: detectSep(text) });
+            } else {
+              workbook = XLSX.read(ab, { type: 'array' });
+            }
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const json = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+            if (!json.length) {
+              reject(new Error('Ficheiro vazio ou sem dados.'));
+              return;
+            }
+            const rawHeaders = Object.keys(json[0]);
+            const headers = rawHeaders.map(normalizeHeader);
+            const rows = json.map(obj => {
+              const out = {};
+              rawHeaders.forEach((rh, i) => {
+                out[headers[i]] = obj[rh];
+              });
+              return out;
+            });
+            resolve({ headers: [...new Set(headers)], rows });
+          } catch (err) {
+            reject(err);
+          }
+        };
+        reader.onerror = () => reject(new Error('Falha na leitura do ficheiro'));
+        if (file.name.toLowerCase().endsWith('.csv')) {
+          reader.readAsArrayBuffer(file);
+        } else {
+          reader.readAsArrayBuffer(file);
+        }
+      });
+    }
+
+    function detectSep(text) {
+      const first = text.split(/\r?\n/)[0] || '';
+      const commas = (first.match(/,/g) || []).length;
+      const semis = (first.match(/;/g) || []).length;
+      return semis > commas ? ';' : ',';
+    }
+
+    function renderStoreList() {
+      const el = document.getElementById('storeList');
+      if (!stores.length) {
+        el.innerHTML = '';
+        return;
+      }
+      el.innerHTML = stores.map((s, i) => `
+        <div class="store-row">
+          <span class="file-name">📄 ${escapeHtml(s.fileName)}</span>
+          <span class="rows-info">${s.rows.length} linhas</span>
+          <label style="font-size:0.8rem; color:var(--muted);">Nome da loja:</label>
+          <input type="text" value="${escapeHtml(s.name)}" onchange="stores[${i}].name = this.value.trim() || stores[${i}].fileName">
+          <button class="btn btn-danger btn-sm" onclick="removeStore(${i})">Remover</button>
+        </div>
+      `).join('');
+    }
+
+    function removeStore(i) {
+      stores.splice(i, 1);
+      renderStoreList();
+      updateColumnOptions();
+      document.getElementById('btnProcess').disabled = stores.length === 0;
+      document.getElementById('btnReset').disabled = stores.length === 0;
+      if (!stores.length) resetResults();
+    }
+
+    function updateColumnOptions() {
+      const allHeaders = new Set();
+      stores.forEach(s => s.headers.forEach(h => allHeaders.add(h)));
+      const famSel = document.getElementById('colFamilia');
+      const current = famSel.value;
+      let opts = `
+        <option value="__prefix__">Pelo início do Artigo (1–8)</option>
+        <option value="__none__">— Sem classificação (tudo "Geral") —</option>
+      `;
+      [...allHeaders].forEach(h => {
+        opts += `<option value="${escapeHtml(h)}">Coluna: ${escapeHtml(h)}</option>`;
+      });
+      famSel.innerHTML = opts;
+      // Keep previous selection if still valid; otherwise default to prefix
+      const valid = ['__prefix__', '__none__', ...allHeaders];
+      if (valid.includes(current)) famSel.value = current;
+      else famSel.value = '__prefix__';
+    }
+
+    // Famílias pelo primeiro dígito do código do Artigo
+    const FAMILIA_POR_PREFIXO = {
+      '1': '1 - CEREAIS',
+      '2': '2 - RAÇÕES',
+      '3': '3 - ADUBOS',
+      '4': '4 - PRODUTOS AGROQUIMICOS',
+      '5': '5 - SEMENTES',
+      '6': '6 - Maq. Ferramentas e Alfaias',
+      '7': '7 - PRODUTOS ALIMENTARES',
+      '8': '8 - PRODUTOS DIVERSOS',
+    };
+
+    function familiaFromArtigo(artigo) {
+      const s = String(artigo || '').trim();
+      // Encontrar o primeiro dígito 1-8 no início (ignora zeros à esquerda e prefixos não numéricos)
+      const m = s.match(/^0*([1-8])/);
+      if (m) return FAMILIA_POR_PREFIXO[m[1]];
+      // Se começar por outro carácter, tenta o primeiro dígito em qualquer posição inicial
+      const m2 = s.match(/([1-8])/);
+      if (m2) return FAMILIA_POR_PREFIXO[m2[1]];
+      return 'Outros';
+    }
+
+    function sortFamilias(keys) {
+      return [...keys].sort((a, b) => {
+        const na = parseInt(String(a).match(/^(\d+)/)?.[1] || '99', 10);
+        const nb = parseInt(String(b).match(/^(\d+)/)?.[1] || '99', 10);
+        if (na !== nb) return na - nb;
+        return a.localeCompare(b, 'pt');
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ========== PROCESS ==========
+    function processData() {
+      if (!stores.length) return;
+
+      // ensure names unique
+      const nameCount = {};
+      stores.forEach(s => {
+        let n = (s.name || s.fileName).trim() || 'Loja';
+        if (nameCount[n]) {
+          nameCount[n]++;
+          n = n + ' (' + nameCount[n] + ')';
+        } else nameCount[n] = 1;
+        s.name = n;
+      });
+
+      const famCol = document.getElementById('colFamilia').value;
+      const keyCol = document.getElementById('colKey').value;
+      const storeNames = stores.map(s => s.name);
+
+      // article map: key -> { meta, byStore: { storeName: row } }
+      const articleMap = new Map();
+
+      stores.forEach(store => {
+        store.rows.forEach(row => {
+          const key = String(row[keyCol] || row['Cod Barras'] || row['Artigo'] || '').trim();
+          if (!key) return;
+
+          const artigoCode = row['Artigo'] || key;
+          let familia;
+          if (famCol === '__prefix__') {
+            familia = familiaFromArtigo(artigoCode);
+          } else if (famCol === '__none__') {
+            familia = 'Geral';
+          } else if (row[famCol]) {
+            familia = String(row[famCol]).trim();
+          } else {
+            familia = familiaFromArtigo(artigoCode);
+          }
+
+          if (!articleMap.has(key)) {
+            articleMap.set(key, {
+              key,
+              familia,
+              codBarras: row['Cod Barras'] || '',
+              artigo: row['Artigo'] || '',
+              descricao: row['Descricao'] || '',
+              lote: row['Lote'] || '',
+              precoCusto: parseNum(row['Preco custo']),
+              contadoPor: row['contado_por'] || '',
+              byStore: {},
+            });
+          }
+          const art = articleMap.get(key);
+          // prefer non-empty meta
+          if (!art.codBarras && row['Cod Barras']) art.codBarras = row['Cod Barras'];
+          if (!art.artigo && row['Artigo']) art.artigo = row['Artigo'];
+          if (!art.descricao && row['Descricao']) art.descricao = row['Descricao'];
+          if (!art.lote && row['Lote']) art.lote = row['Lote'];
+          if (!art.precoCusto && row['Preco custo']) art.precoCusto = parseNum(row['Preco custo']);
+          if (!art.contadoPor && row['contado_por']) art.contadoPor = row['contado_por'];
+          // Atualiza família se veio por prefixo ou coluna
+          if (familia && familia !== 'Geral' && familia !== 'Outros') art.familia = familia;
+
+          const stock = parseNum(row['Stock']);
+          const contado = parseNum(row['Contado']);
+          let diferenca = row['Diferença'] !== undefined && row['Diferença'] !== ''
+            ? parseNum(row['Diferença'])
+            : contado - stock;
+          let valorContado = row['Valor Contado'] !== undefined && row['Valor Contado'] !== ''
+            ? parseNum(row['Valor Contado'])
+            : contado * art.precoCusto;
+          let valorPrimavera = row['Valor Primavera'] !== undefined && row['Valor Primavera'] !== ''
+            ? parseNum(row['Valor Primavera'])
+            : stock * art.precoCusto;
+
+          art.byStore[store.name] = {
+            stock,
+            contado,
+            diferenca,
+            valorContado,
+            valorPrimavera,
+            contadoPor: row['contado_por'] || '',
+          };
+        });
+      });
+
+      // group by family
+      const families = {};
+      articleMap.forEach(art => {
+        const f = art.familia || 'Geral';
+        if (!families[f]) families[f] = [];
+        families[f].push(art);
+      });
+
+      // sort
+      Object.keys(families).forEach(f => {
+        families[f].sort((a, b) =>
+          String(a.artigo || a.codBarras).localeCompare(String(b.artigo || b.codBarras), 'pt')
+        );
+      });
+
+      // totals
+      let totalArtigos = articleMap.size;
+      let totalDiffUn = 0;
+      let totalDiffVal = 0;
+      let totalValorContado = 0;
+      let totalValorPrimavera = 0;
+      let artigosComDiff = 0;
+
+      articleMap.forEach(art => {
+        let sumContado = 0, sumStock = 0, sumVC = 0, sumVP = 0;
+        storeNames.forEach(sn => {
+          const r = art.byStore[sn];
+          if (!r) return;
+          sumContado += r.contado;
+          sumStock += r.stock;
+          sumVC += r.valorContado;
+          sumVP += r.valorPrimavera;
+        });
+        // For single-store view, use that store's values.
+        // For global: if multi-store, stock sistema is typically shared OR per-store.
+        // We'll treat per-store stock as independent and sum.
+        const diff = sumContado - sumStock;
+        totalDiffUn += diff;
+        totalValorContado += sumVC;
+        totalValorPrimavera += sumVP;
+        totalDiffVal += (sumVC - sumVP);
+        if (Math.abs(diff) > 0.0001) artigosComDiff++;
+      });
+
+      processed = {
+        families,
+        articles: articleMap,
+        storeNames,
+        totals: {
+          totalArtigos,
+          totalDiffUn,
+          totalDiffVal,
+          totalValorContado,
+          totalValorPrimavera,
+          artigosComDiff,
+        },
+      };
+
+      // UI
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('results').classList.remove('hidden');
+      document.getElementById('btnExport').disabled = false;
+      document.getElementById('headerMeta').textContent =
+        `Lojas: ${storeNames.join(', ')}  ·  ${totalArtigos} artigos  ·  Gerado: ${new Date().toLocaleString('pt-PT')}`;
+
+      // family filter
+      const famFilter = document.getElementById('filterFamilia');
+      const fams = sortFamilias(Object.keys(families));
+      famFilter.innerHTML = '<option value="">Todas as famílias</option>' +
+        fams.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+
+      renderSummary();
+      renderCurrentView();
+    }
+
+    function renderSummary() {
+      const t = processed.totals;
+      document.getElementById('summaryCards').innerHTML = `
+        <div class="card"><div class="label">Artigos</div><div class="value">${fmtNum(t.totalArtigos)}</div></div>
+        <div class="card"><div class="label">Diferença total (un)</div><div class="value ${t.totalDiffUn < 0 ? 'neg' : t.totalDiffUn > 0 ? 'pos' : ''}">${t.totalDiffUn > 0 ? '+' : ''}${fmtNum(t.totalDiffUn)}</div></div>
+        <div class="card"><div class="label">Valor diferença</div><div class="value ${t.totalDiffVal < 0 ? 'neg' : t.totalDiffVal > 0 ? 'pos' : ''}">${fmtEuro(t.totalDiffVal)}</div></div>
+        <div class="card"><div class="label">Artigos c/ diferença</div><div class="value">${fmtNum(t.artigosComDiff)}</div></div>
+        <div class="card"><div class="label">Valor contado</div><div class="value">${fmtEuro(t.totalValorContado)}</div></div>
+        <div class="card"><div class="label">Valor Primavera</div><div class="value">${fmtEuro(t.totalValorPrimavera)}</div></div>
+      `;
+    }
+
+    function getFilteredArticles() {
+      const famFilter = document.getElementById('filterFamilia').value;
+      const search = document.getElementById('filterSearch').value.trim().toLowerCase();
+      const onlyDiff = document.getElementById('onlyDiff').value === '1';
+
+      const result = {};
+      Object.entries(processed.families).forEach(([fam, arts]) => {
+        if (famFilter && fam !== famFilter) return;
+        const filtered = arts.filter(a => {
+          if (search) {
+            const hay = [a.codBarras, a.artigo, a.descricao, a.lote].join(' ').toLowerCase();
+            if (!hay.includes(search)) return false;
+          }
+          if (onlyDiff) {
+            let sumC = 0, sumS = 0;
+            processed.storeNames.forEach(sn => {
+              const r = a.byStore[sn];
+              if (r) { sumC += r.contado; sumS += r.stock; }
+            });
+            if (Math.abs(sumC - sumS) < 0.0001) return false;
+          }
+          return true;
+        });
+        if (filtered.length) result[fam] = filtered;
+      });
+      return result;
+    }
+
+    // ========== VIEWS ==========
+    function switchView(view) {
+      currentView = view;
+      document.querySelectorAll('.view-tabs button').forEach(b => {
+        b.classList.toggle('active', b.dataset.view === view);
+      });
+      document.getElementById('viewFamilia').classList.toggle('hidden', view !== 'familia');
+      document.getElementById('viewComparativo').classList.toggle('hidden', view !== 'comparativo');
+      renderCurrentView();
+    }
+
+    function renderCurrentView() {
+      if (!processed) return;
+      if (currentView === 'familia') renderFamiliaView();
+      else renderComparativoView();
+    }
+
+    function renderFamiliaView() {
+      const data = getFilteredArticles();
+      const storeNames = processed.storeNames;
+      const isMulti = storeNames.length > 1;
+      const el = document.getElementById('viewFamilia');
+
+      if (!Object.keys(data).length) {
+        el.innerHTML = '<div class="empty-state"><p>Nenhum artigo corresponde aos filtros.</p></div>';
+        return;
+      }
+
+      // Single-store detail view (or first store if multi, with note)
+      // If multi, show each store in separate sections OR pick first.
+      // Better: when multi and "familia" view, show one table per store, or a combined with store selector.
+      // Simplest useful: if 1 store → full detail columns. If multi → show store tabs inside.
+
+      let html = '';
+      if (isMulti) {
+        html += `<div class="comp-note">Várias lojas carregadas. Na <strong>Visão por Família</strong> mostra-se o detalhe de cada loja em blocos. Use o separador <strong>Comparativo entre Lojas</strong> para ver o stock contado lado a lado.</div>`;
+      }
+
+      storeNames.forEach(storeName => {
+        if (isMulti) {
+          html += `<h3 style="margin:16px 0 10px; font-size:1rem; color:#0f766e;">🏪 ${escapeHtml(storeName)}</h3>`;
+        }
+
+        sortFamilias(Object.keys(data)).forEach(fam => {
+          const arts = data[fam].filter(a => a.byStore[storeName]);
+          if (!arts.length) return;
+
+          let sumStock = 0, sumContado = 0, sumDiff = 0, sumVC = 0, sumVP = 0;
+
+          let rowsHtml = arts.map(a => {
+            const r = a.byStore[storeName];
+            sumStock += r.stock;
+            sumContado += r.contado;
+            sumDiff += r.diferenca;
+            sumVC += r.valorContado;
+            sumVP += r.valorPrimavera;
+            return `
+              <tr class="${rowClass(r.diferenca)}">
+                <td class="mono">${escapeHtml(a.codBarras)}</td>
+                <td class="mono">${escapeHtml(a.artigo)}</td>
+                <td>${escapeHtml(a.descricao)}</td>
+                <td>${a.lote ? `<span class="badge-lote">${escapeHtml(a.lote)}</span>` : ''}</td>
+                <td class="num">${fmtNum(r.stock)}</td>
+                <td class="num">${fmtNum(r.contado)}</td>
+                <td class="center">${diffBadge(r.diferenca)}</td>
+                <td class="num">${fmtEuro(a.precoCusto)}</td>
+                <td class="num">${fmtEuro(r.valorContado)}</td>
+                <td class="num">${fmtEuro(r.valorPrimavera)}</td>
+                <td>${escapeHtml(r.contadoPor || a.contadoPor)}</td>
+              </tr>`;
+          }).join('');
+
+          html += `
+            <div class="family">
+              <div class="family-header">
+                <h2>📦 ${escapeHtml(fam)}</h2>
+                <div class="stats">${arts.length} artigos · Diferença: <strong>${sumDiff > 0 ? '+' : ''}${fmtNum(sumDiff)} un</strong> · Valor: <strong>${fmtEuro(sumVC - sumVP)}</strong></div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Cód. Barras</th>
+                      <th>Artigo</th>
+                      <th>Descrição</th>
+                      <th>Lote</th>
+                      <th class="num">Stock</th>
+                      <th class="num">Contado</th>
+                      <th class="center">Diferença</th>
+                      <th class="num">Preço Custo</th>
+                      <th class="num">Valor Contado</th>
+                      <th class="num">Valor Primavera</th>
+                      <th>Contado por</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                  <tfoot>
+                    <tr class="footer-row">
+                      <td colspan="4">Subtotal ${escapeHtml(fam)}</td>
+                      <td class="num">${fmtNum(sumStock)}</td>
+                      <td class="num">${fmtNum(sumContado)}</td>
+                      <td class="center">${diffBadge(sumDiff)}</td>
+                      <td></td>
+                      <td class="num">${fmtEuro(sumVC)}</td>
+                      <td class="num">${fmtEuro(sumVP)}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>`;
+        });
+      });
+
+      el.innerHTML = html || '<div class="empty-state"><p>Nenhum artigo encontrado.</p></div>';
+    }
+
+    function renderComparativoView() {
+      const data = getFilteredArticles();
+      const storeNames = processed.storeNames;
+      const el = document.getElementById('viewComparativo');
+
+      if (!Object.keys(data).length) {
+        el.innerHTML = '<div class="empty-state"><p>Nenhum artigo corresponde aos filtros.</p></div>';
+        return;
+      }
+
+      const storeHeaders = storeNames.map(n => `<th class="store">${escapeHtml(n)}</th>`).join('');
+
+      let bodyHtml = '';
+      let grandStock = 0, grandContado = {}, grandDiff = 0, grandValDiff = 0;
+      storeNames.forEach(n => grandContado[n] = 0);
+
+      sortFamilias(Object.keys(data)).forEach(fam => {
+        const arts = data[fam];
+        bodyHtml += `<tr class="family-divider"><td colspan="${5 + storeNames.length + 3}">📦 ${escapeHtml(fam)}</td></tr>`;
+
+        arts.forEach(a => {
+          let sumStock = 0, sumContado = 0;
+          const cells = storeNames.map(sn => {
+            const r = a.byStore[sn];
+            if (!r) return `<td class="num center" style="color:#94a3b8;">—</td>`;
+            sumStock += r.stock;
+            sumContado += r.contado;
+            grandContado[sn] += r.contado;
+            return `<td class="num center">${fmtNum(r.contado)}</td>`;
+          }).join('');
+
+          // Stock sistema: average or first non-zero? Prefer sum if per-store stocks, else max.
+          // Most retail systems: stock is per store. So sum is correct.
+          const diff = sumContado - sumStock;
+          grandStock += sumStock;
+          grandDiff += diff;
+          const valDiff = diff * a.precoCusto;
+          grandValDiff += valDiff;
+
+          bodyHtml += `
+            <tr class="${rowClass(diff)}">
+              <td class="mono">${escapeHtml(a.codBarras)}</td>
+              <td class="mono">${escapeHtml(a.artigo)}</td>
+              <td>${escapeHtml(a.descricao)}</td>
+              <td>${a.lote ? `<span class="badge-lote">${escapeHtml(a.lote)}</span>` : ''}</td>
+              <td class="num">${fmtNum(sumStock)}</td>
+              ${cells}
+              <td class="center">${diffBadge(diff)}</td>
+              <td class="num">${fmtEuro(a.precoCusto)}</td>
+              <td class="num" style="color:${valDiff < 0 ? 'var(--danger)' : valDiff > 0 ? 'var(--success)' : 'inherit'}">${fmtEuro(valDiff)}</td>
+            </tr>`;
+        });
+      });
+
+      const footerContado = storeNames.map(n => `<td class="num center">${fmtNum(grandContado[n])}</td>`).join('');
+
+      el.innerHTML = `
+        <div class="comp-note">
+          <strong>Comparativo entre lojas</strong> — cada coluna de loja mostra o <strong>stock contado</strong>.
+          A diferença total = soma dos contados − soma dos stocks de sistema.
+        </div>
+        <div class="family">
+          <div class="family-header">
+            <h2>Comparativo multi-loja</h2>
+            <div class="stats">Stock contado por loja</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th rowspan="2">Cód. Barras</th>
+                  <th rowspan="2">Artigo</th>
+                  <th rowspan="2">Descrição</th>
+                  <th rowspan="2">Lote</th>
+                  <th rowspan="2" class="num">Stock Sistema</th>
+                  <th colspan="${storeNames.length}" class="store-group">Stock Contado por Loja</th>
+                  <th rowspan="2" class="center">Dif. Total</th>
+                  <th rowspan="2" class="num">Preço Custo</th>
+                  <th rowspan="2" class="num">Valor Diferença</th>
+                </tr>
+                <tr>${storeHeaders}</tr>
+              </thead>
+              <tbody>${bodyHtml}</tbody>
+              <tfoot>
+                <tr class="footer-row">
+                  <td colspan="4">Totais</td>
+                  <td class="num">${fmtNum(grandStock)}</td>
+                  ${footerContado}
+                  <td class="center">${diffBadge(grandDiff)}</td>
+                  <td></td>
+                  <td class="num" style="color:${grandValDiff < 0 ? 'var(--danger)' : grandValDiff > 0 ? 'var(--success)' : 'inherit'}">${fmtEuro(grandValDiff)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // ========== EXPORT ==========
+    function exportExcel() {
+      if (!processed) return;
+      const storeNames = processed.storeNames;
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Comparativo
+      const compRows = [];
+      const header = ['Cód. Barras', 'Artigo', 'Descrição', 'Lote', 'Família', 'Stock Sistema',
+        ...storeNames.map(n => 'Contado - ' + n), 'Diferença', 'Preço Custo', 'Valor Diferença'];
+      compRows.push(header);
+
+      sortFamilias(Object.keys(processed.families)).forEach(fam => {
+        processed.families[fam].forEach(a => {
+          let sumStock = 0, sumContado = 0;
+          const contados = storeNames.map(sn => {
+            const r = a.byStore[sn];
+            if (!r) return null;
+            sumStock += r.stock;
+            sumContado += r.contado;
+            return r.contado;
+          });
+          const diff = sumContado - sumStock;
+          compRows.push([
+            a.codBarras, a.artigo, a.descricao, a.lote, fam, sumStock,
+            ...contados, diff, a.precoCusto, diff * a.precoCusto
+          ]);
+        });
+      });
+      const ws1 = XLSX.utils.aoa_to_sheet(compRows);
+      XLSX.utils.book_append_sheet(wb, ws1, 'Comparativo');
+
+      // Sheet per store
+      storeNames.forEach(sn => {
+        const rows = [['Cód. Barras', 'Artigo', 'Descrição', 'Lote', 'Família', 'Stock', 'Contado', 'Diferença', 'Preço Custo', 'Valor Contado', 'Valor Primavera', 'Contado por']];
+        sortFamilias(Object.keys(processed.families)).forEach(fam => {
+          processed.families[fam].forEach(a => {
+            const r = a.byStore[sn];
+            if (!r) return;
+            rows.push([
+              a.codBarras, a.artigo, a.descricao, a.lote, fam,
+              r.stock, r.contado, r.diferenca, a.precoCusto,
+              r.valorContado, r.valorPrimavera, r.contadoPor || a.contadoPor
+            ]);
+          });
+        });
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        const safeName = sn.substring(0, 28).replace(/[\\\/\?\*\[\]]/g, '_');
+        XLSX.utils.book_append_sheet(wb, ws, safeName);
+      });
+
+      XLSX.writeFile(wb, 'reconciliacao-inventario.xlsx');
+    }
+
+    function resetAll() {
+      if (!confirm('Limpar todos os ficheiros e resultados?')) return;
+      stores = [];
+      processed = null;
+      renderStoreList();
+      document.getElementById('btnProcess').disabled = true;
+      document.getElementById('btnReset').disabled = true;
+      document.getElementById('btnExport').disabled = true;
+      resetResults();
+      document.getElementById('headerMeta').textContent = 'Carregue as planilhas das lojas para começar';
+    }
+
+    function resetResults() {
+      document.getElementById('results').classList.add('hidden');
+      document.getElementById('emptyState').classList.remove('hidden');
+      document.getElementById('viewFamilia').innerHTML = '';
+      document.getElementById('viewComparativo').innerHTML = '';
+      document.getElementById('summaryCards').innerHTML = '';
+    }
+  </script>
+</body>
+</html>
