@@ -507,11 +507,15 @@
       'lote': 'Lote',
       'stock': 'Stock',
       'stock sistema': 'Stock',
+      'stock atual': 'Stock',
       'existencias': 'Stock',
       'existências': 'Stock',
+      'existencias atuais': 'Stock',
       'contado': 'Contado',
       'qtd contada': 'Contado',
       'quantidade contada': 'Contado',
+      'quantidade inventariada': 'Contado',
+      'qtd inventariada': 'Contado',
       'diferenca': 'Diferença',
       'diferença': 'Diferença',
       'diff': 'Diferença',
@@ -608,7 +612,7 @@
       for (const file of fileList) {
         try {
           const data = await readFile(file);
-          const defaultName = file.name.replace(/\.(xlsx|xls|csv)$/i, '');
+          const defaultName = canonicalStoreName(file.name.replace(/\.(xlsx|xls|csv)$/i, ''));
           stores.push({
             id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
             name: defaultName,
@@ -674,6 +678,27 @@
       const commas = (first.match(/,/g) || []).length;
       const semis = (first.match(/;/g) || []).length;
       return semis > commas ? ';' : ',';
+    }
+
+    function canonicalStoreName(value) {
+      const s = String(value || '').toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ').trim();
+      const storesMap = [
+        { keys: ['albarraque', ' al ', 'loja al', 'inventario al'], name: 'Albarraque (AL)' },
+        { keys: ['arneiro marinheiro', 'arneiro', 'marinheiro', ' am ', 'loja am'], name: 'Arneiro Marinheiro (AM)' },
+        { keys: ['colares', ' co ', 'loja co'], name: 'Colares (CO)' },
+        { keys: ['mem martins', 'memmartins', ' mm ', 'loja mm'], name: 'Mem Martins (MM)' },
+        { keys: ['sintra', ' lc ', 'loja lc'], name: 'Sintra (LC)' },
+        { keys: ['sabugo', ' sa ', 'loja sa'], name: 'Sabugo (SA)' }
+      ];
+      for (const item of storesMap) {
+        if (item.keys.some(k => {
+          const key = k.trim();
+          return s === key || s.includes(key);
+        })) return item.name;
+      }
+      return String(value || '').trim();
     }
 
     function renderStoreList() {
@@ -764,6 +789,16 @@
     // ========== PROCESS ==========
     function processData() {
       if (!stores.length) return;
+
+      // Validar os campos essenciais antes de calcular diferenças.
+      const invalidFiles = stores.filter(s =>
+        !s.headers.includes('Artigo') || !s.headers.includes('Stock') || !s.headers.includes('Contado')
+      );
+      if (invalidFiles.length) {
+        alert('Não foi possível gerar o mapa. Confirme se estes ficheiros têm as colunas Artigo, Stock e Contado:\n' +
+          invalidFiles.map(s => s.fileName + ' (colunas: ' + s.headers.join(', ') + ')').join('\n'));
+        return;
+      }
 
       // ensure names unique
       const nameCount = {};
