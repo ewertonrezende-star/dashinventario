@@ -485,8 +485,9 @@
                     <option value="1">Sim</option>
                   </select>
                 </div>
+                <div id="uploadProgress" role="status" style="font-size:.72rem;color:var(--muted);line-height:1.4;">Selecione os ficheiros das lojas. A leitura só começa quando clicar em Processar inventários.</div>
                 <button class="btn btn-primary" id="btnProcess" disabled onclick="processData()">
-                  Gerar mapa de reconciliação
+                  Processar inventários
                 </button>
               </div>
             </section>
@@ -672,27 +673,30 @@
     });
     fileInput.addEventListener('change', () => handleFiles(fileInput.files));
 
-    async function handleFiles(fileList) {
-      for (const file of fileList) {
-        try {
-          const data = await readFile(file);
-          const defaultName = canonicalStoreName(file.name.replace(/\.(xlsx|xls|csv)$/i, ''));
-          stores.push({
-            id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
-            name: defaultName,
-            fileName: file.name,
-            rows: data.rows,
-            headers: data.headers,
-          });
-        } catch (err) {
-          alert('Erro ao ler ' + file.name + ':\n' + err.message);
-        }
-      }
+    function handleFiles(fileList) {
+      const incoming = Array.from(fileList || []);
+      incoming.forEach(file => {
+        const exists = stores.some(s => s.fileName === file.name && s.fileSize === file.size);
+        if (exists) return;
+        const defaultName = canonicalStoreName(file.name.replace(/\.(xlsx|xls|csv)$/i, ''));
+        stores.push({
+          id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
+          name: defaultName,
+          fileName: file.name,
+          fileSize: file.size,
+          file,
+          rows: null,
+          headers: [],
+        });
+      });
       fileInput.value = '';
       renderStoreList();
-      updateColumnOptions();
       document.getElementById('btnProcess').disabled = stores.length === 0;
       document.getElementById('btnReset').disabled = stores.length === 0;
+      document.getElementById('uploadProgress').textContent = stores.length
+        ? stores.length + ' ficheiro(s) preparado(s). Clique em Processar inventários quando terminar.'
+        : 'Nenhum ficheiro selecionado.';
+      resetResults();
     }
 
     function readFile(file) {
@@ -760,14 +764,11 @@
 
     function renderStoreList() {
       const el = document.getElementById('storeList');
-      if (!stores.length) {
-        el.innerHTML = '';
-        return;
-      }
+      if (!stores.length) { el.innerHTML = ''; return; }
       el.innerHTML = stores.map((s, i) => `
         <div class="store-row">
           <span class="file-name">📄 ${escapeHtml(s.fileName)}</span>
-          <span class="rows-info">${s.rows.length} linhas</span>
+          <span class="rows-info">${s.rows ? fmtNum(s.rows.length) + ' linhas · Processado' : 'A aguardar processamento'}</span>
           <label style="font-size:0.8rem; color:var(--muted);">Nome da loja:</label>
           <input type="text" value="${escapeHtml(s.name)}" onchange="stores[${i}].name = this.value.trim() || stores[${i}].fileName">
           <button class="btn btn-danger btn-sm" onclick="removeStore(${i})">Remover</button>
@@ -778,9 +779,11 @@
     function removeStore(i) {
       stores.splice(i, 1);
       renderStoreList();
-      updateColumnOptions();
       document.getElementById('btnProcess').disabled = stores.length === 0;
       document.getElementById('btnReset').disabled = stores.length === 0;
+      document.getElementById('uploadProgress').textContent = stores.length
+        ? stores.length + ' ficheiro(s) preparado(s).'
+        : 'Nenhum ficheiro selecionado.';
       if (!stores.length) resetResults();
     }
 
@@ -844,9 +847,36 @@
     }
 
     // ========== PROCESS ==========
-    function processData() {
-      if (!stores.length) return;
+    async function processData() {
+      if (!stores.length || stores.some(s => s.processing)) return;
+      const btn = document.getElementById('btnProcess');
+      const progress = document.getElementById('uploadProgress');
+      btn.disabled = true;
+      btn.textContent = 'A processar...';
+      document.getElementById('btnReset').disabled = true;
+      resetResults();
+      try {
+        // A leitura dos ficheiros só começa depois do clique em Processar.
+        for (let i = 0; i < stores.length; i++) {
+          const store = stores[i];
+          if (store.rows) continue;
+          progress.textContent = 'A ler ' + (i + 1) + ' de ' + stores.length + ': ' + store.fileName;
+          await new Promise(resolve => setTimeout(resolve, 30));
+          const data = await readFile(store.file);
+          store.rows = data.rows;
+          store.headers = data.headers;
+          renderStoreList();
+        }
+      } catch (err) {
+        alert('Erro durante a leitura dos ficheiros: ' + err.message);
+        progress.textContent = 'O processamento foi interrompido. Corrija o ficheiro indicado e tente novamente.';
+        btn.disabled = false;
+        btn.textContent = 'Processar inventários';
+        document.getElementById('btnReset').disabled = stores.length === 0;
+        return;
+      }
 
+      updateColumnOptions();
       // Validar os campos essenciais antes de calcular diferenças.
       const invalidFiles = stores.filter(s =>
         !s.headers.includes('Artigo') || !s.headers.includes('Stock') || !s.headers.includes('Contado')
@@ -854,8 +884,14 @@
       if (invalidFiles.length) {
         alert('Não foi possível gerar o mapa. Confirme se estes ficheiros têm as colunas Artigo, Stock e Contado:\n' +
           invalidFiles.map(s => s.fileName + ' (colunas: ' + s.headers.join(', ') + ')').join('\n'));
+        btn.disabled = false;
+        btn.textContent = 'Processar inventários';
+        document.getElementById('btnReset').disabled = stores.length === 0;
+        progress.textContent = 'Faltam colunas obrigatórias em um ou mais ficheiros.';
         return;
       }
+      progress.textContent = 'A organizar artigos, lotes, diferenças e indicadores...';
+      await new Promise(resolve => setTimeout(resolve, 30));
 
       // ensure names unique
       const nameCount = {};
@@ -1046,6 +1082,11 @@
 
       renderSummary();
       renderCurrentView();
+      progress.textContent = 'Concluído: ' + stores.length + ' ficheiro(s) processado(s) · ' +
+        fmtNum(stores.reduce((sum, s) => sum + s.rows.length, 0)) + ' linhas analisadas.';
+      btn.textContent = 'Processar novamente';
+      btn.disabled = false;
+      document.getElementById('btnReset').disabled = false;
     }
 
     function renderSummary() {
