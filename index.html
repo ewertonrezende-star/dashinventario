@@ -504,11 +504,11 @@
                   <button data-view="comparativo" onclick="switchView('comparativo')">Comparativo entre Lojas</button>
                 </div>
                 <div class="filters">
-                  <select id="filterFamilia" onchange="currentPage=0; renderCurrentView()">
+                  <select id="filterFamilia" onchange="scheduleRender()">
                     <option value="">Todas as famílias</option>
                   </select>
-                  <select id="filterStore" onchange="currentPage=0; renderCurrentView()" title="Loja da visão por família"></select>
-                  <input type="text" id="filterSearch" placeholder="Pesquisar artigo / código..." oninput="currentPage=0; renderCurrentView()">
+                  <select id="filterStore" onchange="scheduleRender()" title="Loja da visão por família"></select>
+                  <input type="text" id="filterSearch" placeholder="Pesquisar artigo / código..." oninput="scheduleRender()">
                 </div>
               </div>
         
@@ -537,7 +537,17 @@
     let processed = null; // { families, articles, storeNames, totals }
     let currentView = 'familia';
     let currentPage = 0;
+    let renderTimer = null;
     const PAGE_SIZE = 100;
+
+    function scheduleRender() {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => {
+        currentPage = 0;
+        if (processed) processed.filterCache = new Map();
+        renderCurrentView();
+      }, 180);
+    }
 
     // Canonical header mapping (flexible matching)
     const HEADER_MAP = {
@@ -994,9 +1004,20 @@
         if (Math.abs(diff) > 0.0001) artigosComDiff++;
       });
 
+      articleMap.forEach(art => {
+        let sumC = 0, sumS = 0;
+        storeNames.forEach(sn => {
+          const r = art.byStore[sn];
+          if (r) { sumC += r.contado; sumS += r.stock; }
+        });
+        art._searchText = [art.codBarras, art.artigo, art.descricao, art.lote].join(' ').toLocaleLowerCase('pt');
+        art._hasDiff = Math.abs(sumC - sumS) >= 0.0001;
+      });
+
       processed = {
         families,
         articles: articleMap,
+        filterCache: new Map(),
         storeNames,
         totals: {
           totalArtigos,
@@ -1062,29 +1083,26 @@
 
     function getFilteredArticles() {
       const famFilter = document.getElementById('filterFamilia').value;
-      const search = document.getElementById('filterSearch').value.trim().toLowerCase();
+      const search = document.getElementById('filterSearch').value.trim().toLocaleLowerCase('pt');
       const onlyDiff = document.getElementById('onlyDiff').value === '1';
-
+      const cacheKey = [famFilter, search, onlyDiff].join('|');
+      if (processed.filterCache && processed.filterCache.has(cacheKey)) return processed.filterCache.get(cacheKey);
       const result = {};
       Object.entries(processed.families).forEach(([fam, arts]) => {
         if (famFilter && fam !== famFilter) return;
-        const filtered = arts.filter(a => {
-          if (search) {
-            const hay = [a.codBarras, a.artigo, a.descricao, a.lote].join(' ').toLowerCase();
-            if (!hay.includes(search)) return false;
-          }
-          if (onlyDiff) {
-            let sumC = 0, sumS = 0;
-            processed.storeNames.forEach(sn => {
-              const r = a.byStore[sn];
-              if (r) { sumC += r.contado; sumS += r.stock; }
-            });
-            if (Math.abs(sumC - sumS) < 0.0001) return false;
-          }
-          return true;
-        });
+        const filtered = [];
+        for (let i = 0; i < arts.length; i++) {
+          const art = arts[i];
+          if (search && !art._searchText.includes(search)) continue;
+          if (onlyDiff && !art._hasDiff) continue;
+          filtered.push(art);
+        }
         if (filtered.length) result[fam] = filtered;
       });
+      if (processed.filterCache) {
+        if (processed.filterCache.size > 20) processed.filterCache.clear();
+        processed.filterCache.set(cacheKey, result);
+      }
       return result;
     }
 
