@@ -424,10 +424,11 @@
           </select>
         </div>
         <div class="field">
-          <label>Chave de união (artigo)</label>
+          <label>Identificação do artigo</label>
           <select id="colKey">
-            <option value="Cod Barras">Cód. Barras</option>
-            <option value="Artigo">Artigo</option>
+            <option value="ArtigoLote" selected>Artigo + Lote (recomendado)</option>
+            <option value="Artigo">Artigo (ignorar lote)</option>
+            <option value="Cod Barras">Código de barras (alternativo)</option>
           </select>
         </div>
         <div class="field">
@@ -784,7 +785,14 @@
 
       stores.forEach(store => {
         store.rows.forEach(row => {
-          const key = String(row[keyCol] || row['Cod Barras'] || row['Artigo'] || '').trim();
+          const artigoId = String(row['Artigo'] || '').trim();
+          const loteId = String(row['Lote'] || '').trim();
+          let key = '';
+          if (keyCol === 'ArtigoLote') {
+            key = artigoId ? artigoId + '::LOTE::' + loteId : String(row['Cod Barras'] || '').trim();
+          } else {
+            key = String(row[keyCol] || row['Artigo'] || row['Cod Barras'] || '').trim();
+          }
           if (!key) return;
 
           const artigoCode = row['Artigo'] || key;
@@ -835,14 +843,21 @@
             ? parseNum(row['Valor Primavera'])
             : stock * art.precoCusto;
 
-          art.byStore[store.name] = {
-            stock,
-            contado,
-            diferenca,
-            valorContado,
-            valorPrimavera,
-            contadoPor: row['contado_por'] || '',
-          };
+          // Linhas repetidas do mesmo artigo/lote na mesma loja são acumuladas,
+          // nunca sobrescritas. Assim não se perdem quantidades de linhas separadas.
+          if (!art.byStore[store.name]) {
+            art.byStore[store.name] = {
+              stock: 0, contado: 0, diferenca: 0,
+              valorContado: 0, valorPrimavera: 0, contadoPor: ''
+            };
+          }
+          const lojaArt = art.byStore[store.name];
+          lojaArt.stock += stock;
+          lojaArt.contado += contado;
+          lojaArt.diferenca += diferenca;
+          lojaArt.valorContado += valorContado;
+          lojaArt.valorPrimavera += valorPrimavera;
+          if (!lojaArt.contadoPor && row['contado_por']) lojaArt.contadoPor = row['contado_por'];
         });
       });
 
@@ -1082,152 +1097,171 @@
       const data = getFilteredArticles();
       const storeNames = processed.storeNames;
       const el = document.getElementById('viewComparativo');
-
       if (!Object.keys(data).length) {
         el.innerHTML = '<div class="empty-state"><p>Nenhum artigo corresponde aos filtros.</p></div>';
         return;
       }
 
-      const storeHeaders = storeNames.map(n => `<th class="store">${escapeHtml(n)}</th>`).join('');
+      const totalsByStore = {};
+      storeNames.forEach(n => totalsByStore[n] = {
+        stock: 0, contado: 0, diff: 0, valorPrimavera: 0, valorContado: 0, valorDiff: 0, artigos: 0
+      });
 
-      let bodyHtml = '';
-      let grandStock = 0, grandContado = {}, grandDiff = 0, grandValDiff = 0;
-      storeNames.forEach(n => grandContado[n] = 0);
-
+      const articles = [];
       sortFamilias(Object.keys(data)).forEach(fam => {
-        const arts = data[fam];
-        bodyHtml += `<tr class="family-divider"><td colspan="${5 + storeNames.length + 3}">📦 ${escapeHtml(fam)}</td></tr>`;
-
-        arts.forEach(a => {
-          let sumStock = 0, sumContado = 0;
-          const cells = storeNames.map(sn => {
+        data[fam].forEach(a => {
+          let stockTotal = 0, contadoTotal = 0, valorPrimaveraTotal = 0, valorContadoTotal = 0;
+          storeNames.forEach(sn => {
             const r = a.byStore[sn];
-            if (!r) return `<td class="num center" style="color:#94a3b8;">—</td>`;
-            sumStock += r.stock;
-            sumContado += r.contado;
-            grandContado[sn] += r.contado;
-            return `<td class="num center">${fmtNum(r.contado)}</td>`;
-          }).join('');
-
-          // Stock sistema: average or first non-zero? Prefer sum if per-store stocks, else max.
-          // Most retail systems: stock is per store. So sum is correct.
-          const diff = sumContado - sumStock;
-          grandStock += sumStock;
-          grandDiff += diff;
-          const valDiff = diff * a.precoCusto;
-          grandValDiff += valDiff;
-
-          bodyHtml += `
-            <tr class="${rowClass(diff)}">
-              <td class="mono">${escapeHtml(a.codBarras)}</td>
-              <td class="mono">${escapeHtml(a.artigo)}</td>
-              <td>${escapeHtml(a.descricao)}</td>
-              <td>${a.lote ? `<span class="badge-lote">${escapeHtml(a.lote)}</span>` : ''}</td>
-              <td class="num">${fmtNum(sumStock)}</td>
-              ${cells}
-              <td class="center">${diffBadge(diff)}</td>
-              <td class="num">${fmtEuro(a.precoCusto)}</td>
-              <td class="num" style="color:${valDiff < 0 ? 'var(--danger)' : valDiff > 0 ? 'var(--success)' : 'inherit'}">${fmtEuro(valDiff)}</td>
-            </tr>`;
+            if (!r) return;
+            const t = totalsByStore[sn];
+            const diff = r.contado - r.stock;
+            const valorDiff = r.valorContado - r.valorPrimavera;
+            t.stock += r.stock;
+            t.contado += r.contado;
+            t.diff += diff;
+            t.valorPrimavera += r.valorPrimavera;
+            t.valorContado += r.valorContado;
+            t.valorDiff += valorDiff;
+            t.artigos++;
+            stockTotal += r.stock;
+            contadoTotal += r.contado;
+            valorPrimaveraTotal += r.valorPrimavera;
+            valorContadoTotal += r.valorContado;
+          });
+          articles.push({fam, a, stockTotal, contadoTotal,
+            diffTotal: contadoTotal - stockTotal,
+            valorDiffTotal: valorContadoTotal - valorPrimaveraTotal});
         });
       });
 
-      const footerContado = storeNames.map(n => `<td class="num center">${fmtNum(grandContado[n])}</td>`).join('');
+      const totalGeral = storeNames.reduce((acc, sn) => {
+        const t = totalsByStore[sn];
+        acc.stock += t.stock; acc.contado += t.contado;
+        acc.diff += t.diff; acc.valorPrimavera += t.valorPrimavera;
+        acc.valorContado += t.valorContado; acc.valorDiff += t.valorDiff;
+        return acc;
+      }, {stock:0, contado:0, diff:0, valorPrimavera:0, valorContado:0, valorDiff:0});
+
+      const storeSummary = storeNames.map(sn => {
+        const t = totalsByStore[sn];
+        return `<tr>
+          <td><strong>${escapeHtml(sn)}</strong></td>
+          <td class="num">${fmtNum(t.artigos)}</td>
+          <td class="num">${fmtNum(t.stock)}</td>
+          <td class="num">${fmtNum(t.contado)}</td>
+          <td class="center">${diffBadge(t.diff)}</td>
+          <td class="num">${fmtEuro(t.valorPrimavera)}</td>
+          <td class="num">${fmtEuro(t.valorContado)}</td>
+          <td class="num">${diffBadge(t.valorDiff)}</td>
+        </tr>`;
+      }).join('');
+
+      const groupHeaders = storeNames.map(sn => `<th class="store" colspan="3">${escapeHtml(sn)}</th>`).join('');
+      const subHeaders = storeNames.map(() => '<th class="num">Stock</th><th class="num">Contado</th><th class="center">Dif.</th>').join('');
+      let rows = '';
+      let currentFamily = '';
+      articles.forEach(({fam, a, diffTotal, valorDiffTotal}) => {
+        if (fam !== currentFamily) {
+          currentFamily = fam;
+          rows += `<tr class="family-divider"><td colspan="${6 + storeNames.length * 3}">📦 ${escapeHtml(fam)}</td></tr>`;
+        }
+        const storeCells = storeNames.map(sn => {
+          const r = a.byStore[sn];
+          if (!r) return '<td class="num">—</td><td class="num">—</td><td class="center">—</td>';
+          return `<td class="num">${fmtNum(r.stock)}</td>
+            <td class="num">${fmtNum(r.contado)}</td>
+            <td class="center">${diffBadge(r.contado-r.stock)}</td>`;
+        }).join('');
+        rows += `<tr class="${rowClass(diffTotal)}">
+          <td class="mono">${escapeHtml(a.artigo)}</td>
+          <td>${escapeHtml(a.descricao)}</td>
+          <td>${a.lote ? `<span class="badge-lote">${escapeHtml(a.lote)}</span>` : '<span style="color:#94a3b8">—</span>'}</td>
+          <td class="num">${fmtNum(a.precoCusto, 2)}</td>
+          ${storeCells}
+          <td class="center">${diffBadge(diffTotal)}</td>
+          <td class="num">${fmtEuro(valorDiffTotal)}</td>
+        </tr>`;
+      });
+
+      const totalCells = storeNames.map(sn => {
+        const t = totalsByStore[sn];
+        return `<td class="num">${fmtNum(t.stock)}</td><td class="num">${fmtNum(t.contado)}</td><td class="center">${diffBadge(t.diff)}</td>`;
+      }).join('');
 
       el.innerHTML = `
         <div class="comp-note">
-          <strong>Comparativo entre lojas</strong> — cada coluna de loja mostra o <strong>stock contado</strong>.
-          A diferença total = soma dos contados − soma dos stocks de sistema.
+          <strong>Comparativo de inventário — padrão Cooperativa</strong><br>
+          Valores apresentados por loja: stock Primavera, quantidade contada e diferença. O resumo financeiro compara o valor contado com o valor de stock do Primavera. Artigos com lotes diferentes permanecem em linhas separadas.
         </div>
         <div class="family">
-          <div class="family-header">
-            <h2>Comparativo multi-loja</h2>
-            <div class="stats">Stock contado por loja</div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th rowspan="2">Cód. Barras</th>
-                  <th rowspan="2">Artigo</th>
-                  <th rowspan="2">Descrição</th>
-                  <th rowspan="2">Lote</th>
-                  <th rowspan="2" class="num">Stock Sistema</th>
-                  <th colspan="${storeNames.length}" class="store-group">Stock Contado por Loja</th>
-                  <th rowspan="2" class="center">Dif. Total</th>
-                  <th rowspan="2" class="num">Preço Custo</th>
-                  <th rowspan="2" class="num">Valor Diferença</th>
-                </tr>
-                <tr>${storeHeaders}</tr>
-              </thead>
-              <tbody>${bodyHtml}</tbody>
-              <tfoot>
-                <tr class="footer-row">
-                  <td colspan="4">Totais</td>
-                  <td class="num">${fmtNum(grandStock)}</td>
-                  ${footerContado}
-                  <td class="center">${diffBadge(grandDiff)}</td>
-                  <td></td>
-                  <td class="num" style="color:${grandValDiff < 0 ? 'var(--danger)' : grandValDiff > 0 ? 'var(--success)' : 'inherit'}">${fmtEuro(grandValDiff)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <div class="family-header"><h2>Resumo por Loja</h2><div class="stats">Indicadores operacionais e financeiros</div></div>
+          <div class="table-wrap"><table style="min-width:1050px">
+            <thead><tr><th>Loja</th><th class="num">Linhas artigo/lote</th><th class="num">Stock Primavera</th><th class="num">Contado</th><th class="center">Diferença (un.)</th><th class="num">Valor Primavera</th><th class="num">Valor contado</th><th class="num">Diferença (€)</th></tr></thead>
+            <tbody>${storeSummary}</tbody>
+            <tfoot><tr class="footer-row"><td>TOTAL COOPERATIVA</td><td></td><td class="num">${fmtNum(totalGeral.stock)}</td><td class="num">${fmtNum(totalGeral.contado)}</td><td class="center">${diffBadge(totalGeral.diff)}</td><td class="num">${fmtEuro(totalGeral.valorPrimavera)}</td><td class="num">${fmtEuro(totalGeral.valorContado)}</td><td class="num">${fmtEuro(totalGeral.valorDiff)}</td></tr></tfoot>
+          </table></div>
+        </div>
+        <div class="family">
+          <div class="family-header"><h2>Comparativo por Artigo e Lote</h2><div class="stats">Stock e contagem lado a lado por loja</div></div>
+          <div class="table-wrap"><table style="min-width:${700 + storeNames.length * 250}px">
+            <thead>
+              <tr><th rowspan="2">Artigo</th><th rowspan="2">Descrição</th><th rowspan="2">Lote</th><th rowspan="2" class="num">Preço custo</th>
+                ${groupHeaders}<th rowspan="2" class="center">Dif. total (un.)</th><th rowspan="2" class="num">Dif. valor (€)</th></tr>
+              <tr>${subHeaders}</tr>
+            </thead>
+            <tbody>${rows}</tbody>
+            <tfoot><tr class="footer-row"><td colspan="4">TOTAL COOPERATIVA</td>${totalCells}<td class="center">${diffBadge(totalGeral.diff)}</td><td class="num">${fmtEuro(totalGeral.valorDiff)}</td></tr></tfoot>
+          </table></div>
         </div>`;
     }
 
-    // ========== EXPORT ==========
     function exportExcel() {
       if (!processed) return;
       const storeNames = processed.storeNames;
       const wb = XLSX.utils.book_new();
 
-      // Sheet 1: Comparativo
+      // Comparativo: cada loja tem colunas de stock, contado e diferença.
       const compRows = [];
-      const header = ['Cód. Barras', 'Artigo', 'Descrição', 'Lote', 'Família', 'Stock Sistema',
-        ...storeNames.map(n => 'Contado - ' + n), 'Diferença', 'Preço Custo', 'Valor Diferença'];
-      compRows.push(header);
-
+      compRows.push([
+        'Artigo', 'Descrição', 'Lote', 'Família', 'Preço Custo',
+        ...storeNames.flatMap(n => ['Stock Primavera - '+n, 'Contado - '+n, 'Diferença - '+n,
+          'Valor Primavera - '+n, 'Valor Contado - '+n, 'Diferença € - '+n]),
+        'Stock Primavera - Total', 'Contado - Total', 'Diferença - Total (un.)', 'Diferença - Total (€)'
+      ]);
       sortFamilias(Object.keys(processed.families)).forEach(fam => {
         processed.families[fam].forEach(a => {
-          let sumStock = 0, sumContado = 0;
-          const contados = storeNames.map(sn => {
+          let st=0, ct=0, vp=0, vc=0;
+          const cells = storeNames.flatMap(sn => {
             const r = a.byStore[sn];
-            if (!r) return null;
-            sumStock += r.stock;
-            sumContado += r.contado;
-            return r.contado;
+            if (!r) return [null,null,null,null,null,null];
+            const d = r.contado-r.stock, vd = r.valorContado-r.valorPrimavera;
+            st+=r.stock; ct+=r.contado; vp+=r.valorPrimavera; vc+=r.valorContado;
+            return [r.stock,r.contado,d,r.valorPrimavera,r.valorContado,vd];
           });
-          const diff = sumContado - sumStock;
-          compRows.push([
-            a.codBarras, a.artigo, a.descricao, a.lote, fam, sumStock,
-            ...contados, diff, a.precoCusto, diff * a.precoCusto
-          ]);
+          compRows.push([a.artigo,a.descricao,a.lote,fam,a.precoCusto,...cells,st,ct,ct-st,vc-vp]);
         });
       });
       const ws1 = XLSX.utils.aoa_to_sheet(compRows);
-      XLSX.utils.book_append_sheet(wb, ws1, 'Comparativo');
+      XLSX.utils.book_append_sheet(wb, ws1, 'Comparativo Lojas');
 
-      // Sheet per store
+      // Uma folha por loja, com detalhe artigo/lote.
       storeNames.forEach(sn => {
-        const rows = [['Cód. Barras', 'Artigo', 'Descrição', 'Lote', 'Família', 'Stock', 'Contado', 'Diferença', 'Preço Custo', 'Valor Contado', 'Valor Primavera', 'Contado por']];
+        const rows = [['Artigo','Cód. Barras','Descrição','Lote','Família','Stock Primavera','Contado','Diferença (un.)','Preço Custo','Valor Contado','Valor Primavera','Diferença (€)','Contado por']];
         sortFamilias(Object.keys(processed.families)).forEach(fam => {
           processed.families[fam].forEach(a => {
             const r = a.byStore[sn];
             if (!r) return;
-            rows.push([
-              a.codBarras, a.artigo, a.descricao, a.lote, fam,
-              r.stock, r.contado, r.diferenca, a.precoCusto,
-              r.valorContado, r.valorPrimavera, r.contadoPor || a.contadoPor
-            ]);
+            rows.push([a.artigo,a.codBarras,a.descricao,a.lote,fam,r.stock,r.contado,
+              r.contado-r.stock,a.precoCusto,r.valorContado,r.valorPrimavera,
+              r.valorContado-r.valorPrimavera,r.contadoPor || a.contadoPor]);
           });
         });
         const ws = XLSX.utils.aoa_to_sheet(rows);
         const safeName = sn.substring(0, 28).replace(/[\\\/\?\*\[\]]/g, '_');
         XLSX.utils.book_append_sheet(wb, ws, safeName);
       });
-
-      XLSX.writeFile(wb, 'reconciliacao-inventario.xlsx');
+      XLSX.writeFile(wb, 'reconciliacao-inventario-cooperativa.xlsx');
     }
 
     function resetAll() {
