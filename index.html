@@ -374,6 +374,7 @@
       margin-bottom: 14px;
     }
 
+    .pagination{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;background:#fff;border-top:1px solid var(--border);font-size:.8rem;color:var(--muted)}
     .hidden { display: none !important; }
 
     @media (max-width: 768px) {
@@ -455,10 +456,11 @@
           <button data-view="comparativo" onclick="switchView('comparativo')">Comparativo entre Lojas</button>
         </div>
         <div class="filters">
-          <select id="filterFamilia" onchange="renderCurrentView()">
+          <select id="filterFamilia" onchange="currentPage=0; renderCurrentView()">
             <option value="">Todas as famílias</option>
           </select>
-          <input type="text" id="filterSearch" placeholder="Pesquisar artigo / código..." oninput="renderCurrentView()">
+          <select id="filterStore" onchange="currentPage=0; renderCurrentView()" title="Loja da visão por família"></select>
+          <input type="text" id="filterSearch" placeholder="Pesquisar artigo / código..." oninput="currentPage=0; renderCurrentView()">
         </div>
       </div>
 
@@ -484,6 +486,8 @@
     let stores = []; // { id, name, fileName, rows: [], headers: [] }
     let processed = null; // { families, articles, storeNames, totals }
     let currentView = 'familia';
+    let currentPage = 0;
+    const PAGE_SIZE = 100;
 
     // Canonical header mapping (flexible matching)
     const HEADER_MAP = {
@@ -961,7 +965,9 @@
       document.getElementById('headerMeta').textContent =
         `Lojas: ${storeNames.join(', ')}  ·  ${totalArtigos} artigos  ·  Gerado: ${new Date().toLocaleString('pt-PT')}`;
 
-      // family filter
+      const storeFilter = document.getElementById('filterStore');
+      storeFilter.innerHTML = storeNames.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+      storeFilter.value = storeNames[0] || '';
       const famFilter = document.getElementById('filterFamilia');
       const fams = sortFamilias(Object.keys(families));
       famFilter.innerHTML = '<option value="">Todas as famílias</option>' +
@@ -1029,103 +1035,14 @@
     }
 
     function renderFamiliaView() {
-      const data = getFilteredArticles();
-      const storeNames = processed.storeNames;
-      const isMulti = storeNames.length > 1;
-      const el = document.getElementById('viewFamilia');
-
-      if (!Object.keys(data).length) {
-        el.innerHTML = '<div class="empty-state"><p>Nenhum artigo corresponde aos filtros.</p></div>';
-        return;
-      }
-
-      // Single-store detail view (or first store if multi, with note)
-      // If multi, show each store in separate sections OR pick first.
-      // Better: when multi and "familia" view, show one table per store, or a combined with store selector.
-      // Simplest useful: if 1 store → full detail columns. If multi → show store tabs inside.
-
-      let html = '';
-      if (isMulti) {
-        html += `<div class="comp-note">Várias lojas carregadas. Na <strong>Visão por Família</strong> mostra-se o detalhe de cada loja em blocos. Use o separador <strong>Comparativo entre Lojas</strong> para ver o stock contado lado a lado.</div>`;
-      }
-
-      storeNames.forEach(storeName => {
-        if (isMulti) {
-          html += `<h3 style="margin:16px 0 10px; font-size:1rem; color:#0f766e;">🏪 ${escapeHtml(storeName)}</h3>`;
-        }
-
-        sortFamilias(Object.keys(data)).forEach(fam => {
-          const arts = data[fam].filter(a => a.byStore[storeName]);
-          if (!arts.length) return;
-
-          let sumStock = 0, sumContado = 0, sumDiff = 0, sumVC = 0, sumVP = 0;
-
-          let rowsHtml = arts.map(a => {
-            const r = a.byStore[storeName];
-            sumStock += r.stock;
-            sumContado += r.contado;
-            sumDiff += r.diferenca;
-            sumVC += r.valorContado;
-            sumVP += r.valorPrimavera;
-            return `
-              <tr class="${rowClass(r.diferenca)}">
-                <td class="mono">${escapeHtml(a.codBarras)}</td>
-                <td class="mono">${escapeHtml(a.artigo)}</td>
-                <td>${escapeHtml(a.descricao)}</td>
-                <td>${a.lote ? `<span class="badge-lote">${escapeHtml(a.lote)}</span>` : ''}</td>
-                <td class="num">${fmtNum(r.stock)}</td>
-                <td class="num">${fmtNum(r.contado)}</td>
-                <td class="center">${diffBadge(r.diferenca)}</td>
-                <td class="num">${fmtEuro(a.precoCusto)}</td>
-                <td class="num">${fmtEuro(r.valorContado)}</td>
-                <td class="num">${fmtEuro(r.valorPrimavera)}</td>
-                <td>${escapeHtml(r.contadoPor || a.contadoPor)}</td>
-              </tr>`;
-          }).join('');
-
-          html += `
-            <div class="family">
-              <div class="family-header">
-                <h2>📦 ${escapeHtml(fam)}</h2>
-                <div class="stats">${arts.length} artigos · Diferença: <strong>${sumDiff > 0 ? '+' : ''}${fmtNum(sumDiff)} un</strong> · Valor: <strong>${fmtEuro(sumVC - sumVP)}</strong></div>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Cód. Barras</th>
-                      <th>Artigo</th>
-                      <th>Descrição</th>
-                      <th>Lote</th>
-                      <th class="num">Stock</th>
-                      <th class="num">Contado</th>
-                      <th class="center">Diferença</th>
-                      <th class="num">Preço Custo</th>
-                      <th class="num">Valor Contado</th>
-                      <th class="num">Valor Primavera</th>
-                      <th>Contado por</th>
-                    </tr>
-                  </thead>
-                  <tbody>${rowsHtml}</tbody>
-                  <tfoot>
-                    <tr class="footer-row">
-                      <td colspan="4">Subtotal ${escapeHtml(fam)}</td>
-                      <td class="num">${fmtNum(sumStock)}</td>
-                      <td class="num">${fmtNum(sumContado)}</td>
-                      <td class="center">${diffBadge(sumDiff)}</td>
-                      <td></td>
-                      <td class="num">${fmtEuro(sumVC)}</td>
-                      <td class="num">${fmtEuro(sumVP)}</td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>`;
-        });
-      });
-
-      el.innerHTML = html || '<div class="empty-state"><p>Nenhum artigo encontrado.</p></div>';
+      const data=getFilteredArticles(), store=document.getElementById('filterStore').value || processed.storeNames[0];
+      const el=document.getElementById('viewFamilia'), flat=[];
+      sortFamilias(Object.keys(data)).forEach(f=>data[f].forEach(a=>{const r=a.byStore[store];if(r)flat.push({f,a,r});}));
+      if(!flat.length){el.innerHTML='<div class="empty-state">Sem registos para os filtros escolhidos.</div>';return;}
+      const pages=Math.max(1,Math.ceil(flat.length/PAGE_SIZE));currentPage=Math.min(currentPage,pages-1);
+      const start=currentPage*PAGE_SIZE, page=flat.slice(start,start+PAGE_SIZE);
+      const rows=page.map(({f,a,r})=>`<tr class="${rowClass(r.diferenca)}"><td>${escapeHtml(f)}</td><td>${escapeHtml(a.artigo)}</td><td>${escapeHtml(a.descricao)}</td><td>${escapeHtml(a.lote)}</td><td class="num">${fmtNum(r.stock)}</td><td class="num">${fmtNum(r.contado)}</td><td class="center">${diffBadge(r.diferenca)}</td><td class="num">${fmtEuro(r.valorContado)}</td><td class="num">${fmtEuro(r.valorPrimavera)}</td></tr>`).join('');
+      el.innerHTML=`<div class="comp-note">${escapeHtml(store)} · A mostrar ${start+1}–${Math.min(start+PAGE_SIZE,flat.length)} de ${fmtNum(flat.length)} artigos. A vista detalhada mostra uma loja de cada vez para evitar sobrecarregar o navegador.</div><div class="family"><div class="family-header"><h2>Inventário por Família — ${escapeHtml(store)}</h2></div><div class="table-wrap"><table style="min-width:900px"><thead><tr><th>Família</th><th>Artigo</th><th>Descrição</th><th>Lote</th><th>Stock</th><th>Contado</th><th>Diferença</th><th>Valor contado</th><th>Valor Primavera</th></tr></thead><tbody>${rows}</tbody></table></div>${paginationHtml(flat.length)}</div>`;
     }
 
     function renderComparativoView() {
@@ -1196,7 +1113,9 @@
       const subHeaders = storeNames.map(() => '<th class="num">Stock</th><th class="num">Contado</th><th class="center">Dif.</th>').join('');
       let rows = '';
       let currentFamily = '';
-      articles.forEach(({fam, a, diffTotal, valorDiffTotal}) => {
+      const pages=Math.max(1,Math.ceil(articles.length/PAGE_SIZE));currentPage=Math.min(currentPage,pages-1);
+      const pageArticles=articles.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE);
+      pageArticles.forEach(({fam, a, diffTotal, valorDiffTotal}) => {
         if (fam !== currentFamily) {
           currentFamily = fam;
           rows += `<tr class="family-divider"><td colspan="${6 + storeNames.length * 3}">📦 ${escapeHtml(fam)}</td></tr>`;
@@ -1248,8 +1167,16 @@
             <tbody>${rows}</tbody>
             <tfoot><tr class="footer-row"><td colspan="4">TOTAL COOPERATIVA</td>${totalCells}<td class="center">${diffBadge(totalGeral.diff)}</td><td class="num">${fmtEuro(totalGeral.valorDiff)}</td></tr></tfoot>
           </table></div>
-        </div>`;
+        </div>
+        ${paginationHtml(articles.length)}
+      `;
     }
+
+    function paginationHtml(total) {
+      const pages=Math.max(1,Math.ceil(total/PAGE_SIZE)), first=total?currentPage*PAGE_SIZE+1:0, last=Math.min((currentPage+1)*PAGE_SIZE,total);
+      return `<div class="pagination"><span>${fmtNum(first)}–${fmtNum(last)} de ${fmtNum(total)} · Página ${currentPage+1}/${pages}</span><button class="btn btn-ghost btn-sm" ${currentPage===0?'disabled':''} onclick="changePage(-1)">Anterior</button><button class="btn btn-ghost btn-sm" ${currentPage>=pages-1?'disabled':''} onclick="changePage(1)">Seguinte</button></div>`;
+    }
+    function changePage(delta){currentPage=Math.max(0,currentPage+delta);renderCurrentView();}
 
     function exportExcel() {
       if (!processed) return;
