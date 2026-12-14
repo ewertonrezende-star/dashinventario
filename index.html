@@ -684,20 +684,13 @@
       const s = String(value || '').toLowerCase()
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, ' ').trim();
-      const storesMap = [
-        { keys: ['albarraque', ' al ', 'loja al', 'inventario al'], name: 'Albarraque (AL)' },
-        { keys: ['arneiro marinheiro', 'arneiro', 'marinheiro', ' am ', 'loja am'], name: 'Arneiro Marinheiro (AM)' },
-        { keys: ['colares', ' co ', 'loja co'], name: 'Colares (CO)' },
-        { keys: ['mem martins', 'memmartins', ' mm ', 'loja mm'], name: 'Mem Martins (MM)' },
-        { keys: ['sintra', ' lc ', 'loja lc'], name: 'Sintra (LC)' },
-        { keys: ['sabugo', ' sa ', 'loja sa'], name: 'Sabugo (SA)' }
-      ];
-      for (const item of storesMap) {
-        if (item.keys.some(k => {
-          const key = k.trim();
-          return s === key || s.includes(key);
-        })) return item.name;
-      }
+      const tokens = s.split(/\s+/);
+      if (s.includes('albarraque') || tokens.includes('al')) return 'Albarraque (AL)';
+      if (s.includes('arneiro') || s.includes('marinheiro') || tokens.includes('am')) return 'Arneiro Marinheiro (AM)';
+      if (s.includes('colares') || tokens.includes('co')) return 'Colares (CO)';
+      if (s.includes('mem martins') || s.includes('memmartins') || tokens.includes('mm')) return 'Mem Martins (MM)';
+      if (s.includes('sintra') || tokens.includes('lc')) return 'Sintra (LC)';
+      if (s.includes('sabugo') || tokens.includes('sa')) return 'Sabugo (SA)';
       return String(value || '').trim();
     }
 
@@ -813,7 +806,14 @@
 
       const famCol = document.getElementById('colFamilia').value;
       const keyCol = document.getElementById('colKey').value;
-      const storeNames = stores.map(s => s.name);
+      const storeOrder = ['Albarraque (AL)', 'Arneiro Marinheiro (AM)', 'Colares (CO)', 'Mem Martins (MM)', 'Sintra (LC)', 'Sabugo (SA)'];
+      const storeNames = stores.map(s => s.name).sort((a, b) => {
+        const ia = storeOrder.indexOf(a), ib = storeOrder.indexOf(b);
+        if (ia < 0 && ib < 0) return a.localeCompare(b, 'pt');
+        if (ia < 0) return 1;
+        if (ib < 0) return -1;
+        return ia - ib;
+      });
 
       // article map: key -> { meta, byStore: { storeName: row } }
       const articleMap = new Map();
